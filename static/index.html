@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Travel Planner</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+</head>
+<body>
+  <h1>Travel Planner</h1>
+  <p>Describe your trip and the agent will plan it.</p>
+
+  <textarea id="message" placeholder="Plan a 10 day trip from Pune to Kashmir for 2 people in January. Budget 150000 rupees."></textarea>
+  <br>
+  <button id="go">Plan my trip</button>
+
+  <ul id="steps"></ul>
+  <p id="error"></p>
+  <div id="result"></div>
+
+  <script>
+    const button = document.getElementById("go");
+
+    button.onclick = async function () {
+      const message = document.getElementById("message").value;
+      document.getElementById("steps").innerHTML = "";
+      document.getElementById("error").textContent = "";
+      document.getElementById("result").innerHTML = "";
+      button.disabled = true;
+
+      try {
+        const res = await fetch("/api/plan", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message: message })
+        });
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const parts = buffer.split("\n\n");
+          buffer = parts.pop();
+          parts.forEach(handleEvent);
+        }
+      } catch (e) {
+        document.getElementById("error").textContent = "Error: " + e.message;
+      }
+
+      button.disabled = false;
+    };
+
+    function handleEvent(raw) {
+      const event = raw.match(/^event: (.*)$/m)[1];
+      const data = JSON.parse(raw.match(/^data: (.*)$/m)[1]);
+
+      if (event === "progress") {
+        const li = document.createElement("li");
+        li.textContent = data.label;
+        document.getElementById("steps").appendChild(li);
+      } else if (event === "result") {
+        document.getElementById("result").innerHTML = marked.parse(data.itinerary);
+      } else if (event === "error") {
+        document.getElementById("error").textContent = "Error: " + data.detail;
+      }
+    }
+  </script>
+</body>
+</html>
